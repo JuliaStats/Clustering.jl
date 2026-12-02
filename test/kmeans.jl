@@ -112,6 +112,21 @@ end
     equal_kmresults(r, r_t)
 end
 
+@testset "Float32 convergence with a large constant cost" begin
+    points = Float32[0 0.01 0.02 0.03 0.04 0.10 10000 10000;
+                0    0    0    0    0    0  1000 -1000]
+    seeds = Float32[0 0.02 10000; 0 0 0]
+    initial = vec(minimum(pairwise(SqEuclidean(), seeds, points; dims=2); dims=1))
+    for w in (nothing, Float32[1, 1, 1, 2, 1, 2, 1, 1], fill(0.01f0, 8))
+        fit = kmeans!(points, copy(seeds); weights=w, tol=1e-4, maxiter=1)
+        delta = Float64.(initial) - Float64.(fit.costs)
+        improvement = w === nothing ? sum(delta) : dot(w, delta)
+        @test fit.converged == (abs(improvement) < 1e-4)
+        @test fit.totalcost isa Float32
+    end
+    @test kmeans!(points, copy(seeds); tol=1e-4).assignments == [1, 1, 1, 1, 1, 2, 3, 3]
+end
+
 @testset "weighted" begin
     w = rand(rng, n)
     Random.seed!(rng, 34568)
