@@ -94,6 +94,7 @@ clustering = dbscan(points, 0.05, min_neighbors = 3, min_cluster_size = 20)
 """
 function dbscan(points::AbstractMatrix, radius::Real;
                 metric = Euclidean(),
+                weights::Union{Nothing, AbstractVector{<:Real}} = nothing,
                 min_neighbors::Integer = 1, min_cluster_size::Integer = 1,
                 nntree_kwargs...)
     0 <= radius || throw(ArgumentError("radius $radius must be ≥ 0"))
@@ -110,9 +111,19 @@ function dbscan(points::AbstractMatrix, radius::Real;
         num_points >= 2 || throw(ArgumentError("At least two data points are required ($num_points given)."))
         data = points
     end
+
+    if weights !== nothing #takes weights into account
+        Base.require_one_based_indexing(weights)
+        length(weights) == num_points || throw(DimensionMismatch("expected $num_points weights, got $(length(weights))"))
+        all(isfinite, weights) || throw(ArgumentError("weights must be finite"))
+    end
+
     clusters = _dbscan(data, num_points, radius, min_neighbors, min_cluster_size)
     return DbscanResult(clusters, num_points)
 end
+
+_density(neighbors, ::Nothing) = length(neighbors)
+_density(neighbors, weights::AbstractVector) = sum(i -> weights[i], neighbors; init = zero(eltype(weights)))
 
 # An implementation of DBSCAN algorithm that keeps track of both the core and boundary points
 function _dbscan(data::Union{AbstractMatrix, Tuple{NNTree, AbstractMatrix}},
@@ -139,11 +150,11 @@ function _dbscan(data::Union{AbstractMatrix, Tuple{NNTree, AbstractMatrix}},
             visited[point] && continue
             visited[point] = true
             _dbscan_region_query!(neighbors, data, point, radius)
-            cluster_mask[neighbors] .= true # mark as candidates
 
             # if a point has enough neighbors, it is a 'core' point and its neighbors are added to the to_explore list
-            if length(neighbors) >= min_neighbors
+            if _density(neighbors, weights) >= min_neighbors #takes density instead of length
                 core_mask[point] = true
+                cluster_mask[neighbors] .= true # mark as candidates
                 for j in neighbors
                     visited[j] || push!(to_explore, j)
                 end
