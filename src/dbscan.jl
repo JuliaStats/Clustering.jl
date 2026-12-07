@@ -119,7 +119,7 @@ function dbscan(points::AbstractMatrix, radius::Real;
     end
 
     if weights !== nothing
-        Base.require_one_based_indexing(weights)
+        Base.has_offset_axes(weights) && throw(ArgumentError("weights must use 1-based indexing"))
         length(weights) == num_points || throw(DimensionMismatch("expected $num_points weights, got $(length(weights))"))
         all(w -> isfinite(w) && w >= 0, weights) || throw(ArgumentError("weights must be finite and non-negative"))
         0 < min_weight || throw(ArgumentError("min_weight $min_weight must be > 0"))
@@ -130,7 +130,7 @@ function dbscan(points::AbstractMatrix, radius::Real;
 end
 
 _density(neighbors, ::Nothing) = length(neighbors)
-_density(neighbors, weights::AbstractVector) = sum(i -> weights[i], neighbors; init = zero(eltype(weights)))
+_density(neighbors, weights::AbstractVector) = mapreduce(i -> weights[i], +, neighbors; init = zero(eltype(weights)))
 
 # An implementation of DBSCAN algorithm that keeps track of both the core and boundary points
 function _dbscan(data::Union{AbstractMatrix, Tuple{NNTree, AbstractMatrix}},
