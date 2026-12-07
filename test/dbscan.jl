@@ -155,4 +155,21 @@ end
     end
 end
 
+@testset "weights" begin
+    X = [0.0 0.5 10.0]
+    @test_throws DimensionMismatch dbscan(X, 1.0, weights=[1.0, 1.0])
+    @test_throws ArgumentError dbscan(X, 1.0, weights=[1.0, -1.0, 1.0])
+    @test_throws ArgumentError dbscan(X, 1.0, weights=ones(3), min_weight=0)
+
+    # unit weights give the same clustering as no weights
+    @test dbscan(X, 1.0, weights=ones(3), min_neighbors=2).assignments ==
+          dbscan(X, 1.0, min_neighbors=2).assignments
+
+    # without weights no point has 3 neighbors, with weights points 1 and 2 become core
+    @test nclusters(dbscan(X, 1.0, min_neighbors=3)) == 0
+    R = dbscan(X, 1.0, weights=[2.0, 1.0, 1.0], min_weight=3)
+    @test R.assignments == [1, 1, 0]
+    @test R.clusters[1].core_indices == [1, 2]
+end
+
 end

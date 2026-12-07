@@ -52,8 +52,8 @@ end
 
 """
     dbscan(points::AbstractMatrix, radius::Real;
-           [metric=Euclidean()],
-           [min_neighbors=1], [min_cluster_size=1],
+           [metric=Euclidean()], [weights=nothing],
+           [min_neighbors=1], [min_weight=min_neighbors], [min_cluster_size=1],
            [nntree_kwargs...]) -> DbscanResult
 
 Cluster `points` using the DBSCAN (Density-Based Spatial Clustering of
@@ -69,8 +69,13 @@ Applications with Noise) algorithm.
 Optional keyword arguments to control the algorithm:
  - `metric` (defaults to `Euclidean()`): the points distance metric to use,
    `nothing` means `points` is the *n×n* precalculated distance matrix
+ - `weights` (defaults to `nothing`): optional vector of *n* non-negative point weights;
+   when specified, a point is a cluster "core" if the total weight of its
+   neighbors (including the point itself) is at least `min_weight`
  - `min_neighbors::Integer` (defaults to 1): the minimal number of neighbors
-   required to assign a point to a cluster "core"
+   required to assign a point to a cluster "core" (used when `weights` is not specified)
+ - `min_weight::Real` (defaults to `min_neighbors`): the minimal total weight of
+   the neighbors required to assign a point to a cluster "core" (used when `weights` is specified)
  - `min_cluster_size::Integer` (defaults to 1): the minimal number of points in
    a cluster; cluster candidates with fewer points are discarded
  - `nntree_kwargs...`: parameters (like `leafsize`) for the `KDTree` constructor
@@ -95,7 +100,8 @@ clustering = dbscan(points, 0.05, min_neighbors = 3, min_cluster_size = 20)
 function dbscan(points::AbstractMatrix, radius::Real;
                 metric = Euclidean(),
                 weights::Union{Nothing, AbstractVector{<:Real}} = nothing,
-                min_neighbors::Integer = 1, min_cluster_size::Integer = 1,
+                min_neighbors::Integer = 1, min_weight::Real = min_neighbors,
+                min_cluster_size::Integer = 1,
                 nntree_kwargs...)
     0 <= radius || throw(ArgumentError("radius $radius must be ≥ 0"))
 
@@ -112,13 +118,14 @@ function dbscan(points::AbstractMatrix, radius::Real;
         data = points
     end
 
-    if weights !== nothing #takes weights into account
+    if weights !== nothing
         Base.require_one_based_indexing(weights)
         length(weights) == num_points || throw(DimensionMismatch("expected $num_points weights, got $(length(weights))"))
-        all(isfinite, weights) || throw(ArgumentError("weights must be finite"))
+        all(w -> isfinite(w) && w >= 0, weights) || throw(ArgumentError("weights must be finite and non-negative"))
+        0 < min_weight || throw(ArgumentError("min_weight $min_weight must be > 0"))
     end
 
-    clusters = _dbscan(data, num_points, radius, min_neighbors, min_cluster_size)
+    clusters = _dbscan(data, num_points, radius, min_neighbors, min_cluster_size, weights, min_weight)
     return DbscanResult(clusters, num_points)
 end
 
@@ -128,10 +135,13 @@ _density(neighbors, weights::AbstractVector) = sum(i -> weights[i], neighbors; i
 # An implementation of DBSCAN algorithm that keeps track of both the core and boundary points
 function _dbscan(data::Union{AbstractMatrix, Tuple{NNTree, AbstractMatrix}},
                  num_points::Integer, radius::Real,
-                 min_neighbors::Integer, min_cluster_size::Integer)
+                 min_neighbors::Integer, min_cluster_size::Integer,
+                 point_weights::Union{Nothing, AbstractVector{<:Real}} = nothing,
+                 min_weight::Real = min_neighbors)
     1 <= min_neighbors || throw(ArgumentError("min_neighbors $min_neighbors must be ≥ 1"))
     1 <= min_cluster_size || throw(ArgumentError("min_cluster_size $min_cluster_size must be ≥ 1"))
 
+    min_density = point_weights === nothing ? min_neighbors : min_weight
     clusters = Vector{DbscanCluster}()
     visited = fill(false, num_points)
     cluster_mask = Vector{Bool}(undef, num_points)
@@ -152,7 +162,7 @@ function _dbscan(data::Union{AbstractMatrix, Tuple{NNTree, AbstractMatrix}},
             _dbscan_region_query!(neighbors, data, point, radius)
 
             # if a point has enough neighbors, it is a 'core' point and its neighbors are added to the to_explore list
-            if _density(neighbors, weights) >= min_neighbors #takes density instead of length
+            if _density(neighbors, point_weights) >= min_density
                 core_mask[point] = true
                 cluster_mask[neighbors] .= true # mark as candidates
                 for j in neighbors
