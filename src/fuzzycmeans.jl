@@ -32,7 +32,17 @@ wcounts(R::FuzzyCMeansResult) = dropdims(sum(R.weights, dims=2), dims=2)
 function update_weights!(weights, data, centers, fuzziness, dist_metric)
     pow = 2.0/(fuzziness-1)
     nrows, ncols = size(weights)
-    dists = pairwise(dist_metric, data, centers, dims=2)
+    if eltype(data) <: AbstractFloat
+        dists = pairwise(dist_metric, data, centers, dims=2)
+    else
+        # Squaring a coordinate in its input type can overflow before promotion.
+        point = similar(centers, size(data, 1))
+        dists = Matrix{Distances.result_type(dist_metric, point, centers)}(undef, nrows, ncols)
+        for i in axes(data, 2)
+            copyto!(point, view(data, :, i))
+            colwise!(dist_metric, view(dists, i, :), point, centers)
+        end
+    end
     for i in 1:nrows
         for j in 1:ncols
             den = 0.0
@@ -118,7 +128,7 @@ function _fuzzy_cmeans(
     weights = rand(rng, Float64, ncols, C)
     weights ./= sum(weights, dims=2)
 
-    centers = zeros(T, (nrows, C))
+    centers = zeros(float(T), (nrows, C))
     prev_centers = identity.(centers)
 
     δ = Inf
