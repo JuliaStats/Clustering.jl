@@ -75,6 +75,25 @@ end
     @test sum(wcounts(r)) ≈ n
 end
 
+@testset "Integer data can have fractional centers" begin
+    data = Int16[-5000 -2000 0 4000 7000 11000; 2000 -3000 5000 0 1000 -4000]
+    for points in (data, view(data, :, 2:6))
+        n = size(points, 2)
+        initial_weights = rand(StableRNG(51), n, 2)
+        initial_weights ./= sum(initial_weights, dims=2)
+        powers = initial_weights.^2
+        expected_centers = points * powers ./ sum(powers, dims=1)
+        inverse_distances = [1 / sum(abs2, points[:, i] - expected_centers[:, j])
+                             for i in 1:n, j in 1:2]
+        expected_weights = inverse_distances ./ sum(inverse_distances, dims=2)
+
+        result = fuzzy_cmeans(points, 2, 2.0; maxiter=1, tol=Inf, rng=StableRNG(51))
+        @test result isa FuzzyCMeansResult{Float64}
+        @test result.centers ≈ expected_centers
+        @test result.weights ≈ expected_weights
+    end
+end
+
 @testset "Float32" begin
     fuzziness = 2.0
     xf32 = convert(Matrix{Float32},x)
