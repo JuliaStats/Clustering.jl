@@ -112,6 +112,53 @@ end
     equal_kmresults(r, r_t)
 end
 
+@testset "Complex-valued observations" begin
+    points = ComplexF32[0 2im 10+6im 10+8im]
+    coordinates = vcat(real.(points), imag.(points))
+    initial_indices = [1, 3]
+
+    unweighted = kmeans(points, 2; init=initial_indices)
+    @test unweighted.converged
+    @test unweighted.centers ≈ ComplexF32[im 10+7im]
+    @test unweighted.assignments == [1, 1, 2, 2]
+    @test unweighted.costs ≈ fill(1f0, 4)
+    @test unweighted.totalcost ≈ 4f0
+    @test eltype(unweighted.costs) === Float32
+
+    weights = Float32[1, 3, 1, 3]
+    initial_centers = points[:, initial_indices]
+    weighted = kmeans!(points, initial_centers; weights=weights)
+    weighted_reference = kmeans(coordinates, 2; init=initial_indices, weights=weights)
+    @test weighted.converged
+    @test weighted.centers === initial_centers
+    @test weighted.centers ≈ ComplexF32[1.5im 10+7.5im]
+    @test weighted.assignments == weighted_reference.assignments
+    @test weighted.costs ≈ weighted_reference.costs
+    @test weighted.totalcost ≈ 6f0
+    @test weighted.totalcost ≈ weighted_reference.totalcost
+    @test wcounts(weighted) == Float32[4, 4]
+
+    seeded = kmeans(points, 2; rng=MersenneTwister(17))
+    @test sort(vec(seeded.centers); by=real) ≈ ComplexF32[im, 10+7im]
+    @test seeded.totalcost ≈ 4f0
+
+    one_cluster = kmeans(points, 1; init=[1], weights=weights)
+    @test one_cluster.centers ≈ fill(ComplexF32(5 + 4.5im), 1, 1)
+    @test one_cluster.assignments == fill(1, 4)
+
+    all_centers = kmeans(points, 4; init=collect(1:4), weights=weights)
+    @test all_centers.centers == points
+    @test all_centers.assignments == collect(1:4)
+    @test all_centers.costs == zeros(Float32, 4)
+    @test all_centers.totalcost === 0f0
+    @test wcounts(all_centers) == weights
+
+    integer_points = Complex{Int}[1+im 3+im]
+    fitted_integer_points = kmeans(integer_points, 1; init=[1])
+    @test fitted_integer_points.centers ≈ fill(2.0 + 1.0im, 1, 1)
+    @test fitted_integer_points.totalcost ≈ 2.0
+end
+
 @testset "weighted" begin
     w = rand(rng, n)
     Random.seed!(rng, 34568)

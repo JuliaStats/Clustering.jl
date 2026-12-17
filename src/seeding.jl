@@ -18,6 +18,9 @@
 #   This function returns iseeds
 #
 
+const _RealOrComplex = Union{Real, Complex}
+const _RealOrComplexFloat = Union{AbstractFloat, Complex{<:AbstractFloat}}
+
 """
     SeedingAlgorithm
 
@@ -40,7 +43,7 @@ name of the algorithm.
 
 Returns the vector of `k` seed indices.
 """
-initseeds(alg::SeedingAlgorithm, X::AbstractMatrix{<:Real}, k::Integer; kwargs...) =
+initseeds(alg::SeedingAlgorithm, X::AbstractMatrix{<:_RealOrComplex}, k::Integer; kwargs...) =
     initseeds!(Vector{Int}(undef, k), alg, X; kwargs...)
 
 """
@@ -72,14 +75,14 @@ end
 check_seeding_args(X::AbstractMatrix, iseeds::AbstractVector) =
     check_seeding_args(size(X, 2), length(iseeds))
 
-initseeds(algname::Symbol, X::AbstractMatrix{<:Real}, k::Integer; kwargs...) =
+initseeds(algname::Symbol, X::AbstractMatrix{<:_RealOrComplex}, k::Integer; kwargs...) =
     initseeds(seeding_algorithm(algname), X, k; kwargs...)::Vector{Int}
 
 initseeds_by_costs(algname::Symbol, costs::AbstractMatrix{<:Real}, k::Integer; kwargs...) =
     initseeds_by_costs(seeding_algorithm(algname), costs, k; kwargs...)
 
 # use specified vector of seeds
-function initseeds(iseeds::AbstractVector{<:Integer}, X::AbstractMatrix{<:Real}, k::Integer; kwargs...)
+function initseeds(iseeds::AbstractVector{<:Integer}, X::AbstractMatrix{<:_RealOrComplex}, k::Integer; kwargs...)
     length(iseeds) == k ||
         throw(ArgumentError("The length of seeds vector ($(length(iseeds))) differs from the number of seeds requested ($k)"))
     check_seeding_args(X, iseeds)
@@ -94,8 +97,8 @@ end
 initseeds_by_costs(iseeds::AbstractVector{<:Integer}, costs::AbstractMatrix{<:Real}, k::Integer; kwargs...) =
     initseeds(iseeds, costs, k; kwargs...) # NOTE: passing costs as X, but should be fine since only size(X, 2) is used
 
-function copyseeds!(S::AbstractMatrix{<:AbstractFloat},
-                    X::AbstractMatrix{<:Real},
+function copyseeds!(S::AbstractMatrix{<:_RealOrComplexFloat},
+                    X::AbstractMatrix{<:_RealOrComplex},
                     iseeds::AbstractVector)
     d, n = size(X)
     k = length(iseeds)
@@ -120,7 +123,7 @@ struct RandSeedAlg <: SeedingAlgorithm end
 Initialize `iseeds` with the indices of cluster seeds for the `X` data matrix
 using the `alg` seeding algorithm.
 """
-function initseeds!(iseeds::AbstractVector{<:Integer}, alg::RandSeedAlg, X::AbstractMatrix{<:Real};
+function initseeds!(iseeds::AbstractVector{<:Integer}, alg::RandSeedAlg, X::AbstractMatrix{<:_RealOrComplex};
                     rng::AbstractRNG=Random.GLOBAL_RNG)
     check_seeding_args(X, iseeds)
     sample!(rng, 1:size(X, 2), iseeds; replace=false)
@@ -137,7 +140,7 @@ Here, `costs[i, j]` is the cost of assigning points ``i`` and ``j``
 to the same cluster. One may, for example, use the squared Euclidean distance
 between the points as the cost.
 """
-function initseeds_by_costs!(iseeds::AbstractVector{<:Integer}, alg::RandSeedAlg, X::AbstractMatrix{<:Real}; rng::AbstractRNG=Random.GLOBAL_RNG)
+function initseeds_by_costs!(iseeds::AbstractVector{<:Integer}, alg::RandSeedAlg, X::AbstractMatrix{<:_RealOrComplex}; rng::AbstractRNG=Random.GLOBAL_RNG)
     check_seeding_args(X, iseeds)
     sample!(rng, 1:size(X,2), iseeds; replace=false)
 end
@@ -158,7 +161,7 @@ proportional to the minimum cost of assigning it to the existing seeds.
 struct KmppAlg <: SeedingAlgorithm end
 
 function initseeds!(iseeds::AbstractVector{<:Integer}, alg::KmppAlg,
-                    X::AbstractMatrix{<:Real},
+                    X::AbstractMatrix{<:_RealOrComplex},
                     metric::PreMetric = SqEuclidean();
                     rng::AbstractRNG=Random.GLOBAL_RNG)
     n = size(X, 2)
@@ -247,6 +250,6 @@ function initseeds_by_costs!(iseeds::AbstractVector{<:Integer}, alg::KmCentralit
     return iseeds
 end
 
-initseeds!(iseeds::AbstractVector{<:Integer}, alg::KmCentralityAlg, X::AbstractMatrix{<:Real},
+initseeds!(iseeds::AbstractVector{<:Integer}, alg::KmCentralityAlg, X::AbstractMatrix{<:_RealOrComplex},
            metric::PreMetric = SqEuclidean(); kwargs...) =
     initseeds_by_costs!(iseeds, alg, pairwise(metric, X, dims=2); kwargs...)

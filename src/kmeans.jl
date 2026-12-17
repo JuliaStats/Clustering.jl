@@ -12,11 +12,11 @@
 The output of [`kmeans`](@ref) and [`kmeans!`](@ref).
 
 # Type parameters
- * `C<:AbstractMatrix{<:AbstractFloat}`: type of the `centers` matrix
+ * `C`: type of the real or complex floating-point `centers` matrix
  * `D<:Real`: type of the assignment cost
  * `WC<:Real`: type of the cluster weight
 """
-struct KmeansResult{C<:AbstractMatrix{<:AbstractFloat},D<:Real,WC<:Real} <: ClusteringResult
+struct KmeansResult{C<:AbstractMatrix{<:_RealOrComplexFloat},D<:Real,WC<:Real} <: ClusteringResult
     centers::C                 # cluster centers (d x k)
     assignments::Vector{Int}   # assignments (n)
     costs::Vector{D}           # cost of the assignments (n)
@@ -39,12 +39,13 @@ const _kmeans_default_display = :none
 
 Update the current cluster `centers` (``d×k`` matrix, where ``d`` is the
 dimension and ``k`` the number of centroids) using the ``d×n`` data
-matrix `X` (each column of `X` is a ``d``-dimensional data point).
+matrix `X` (each column of `X` is a ``d``-dimensional data point). Choose a
+complex floating-point `centers` matrix for complex observations.
 
 See [`kmeans`](@ref) for the description of optional `kwargs`.
 """
-function kmeans!(X::AbstractMatrix{<:Real},                # in: data matrix (d x n)
-                 centers::AbstractMatrix{<:AbstractFloat}; # in: current centers (d x k)
+function kmeans!(X::AbstractMatrix{<:_RealOrComplex},                # in: data matrix (d x n)
+                 centers::AbstractMatrix{<:_RealOrComplexFloat}; # in: current centers (d x k)
                  weights::Union{Nothing, AbstractVector{<:Real}}=nothing, # in: data point weights (n)
                  maxiter::Integer=_kmeans_default_maxiter, # in: maximum number of iterations
                  tol::Real=_kmeans_default_tol,            # in: tolerance of change at convergence
@@ -54,7 +55,7 @@ function kmeans!(X::AbstractMatrix{<:Real},                # in: data matrix (d 
     d, n = size(X)
     dc, k = size(centers)
     WC = (weights === nothing) ? Int : eltype(weights)
-    D = typeof(one(eltype(centers)) * one(WC))
+    D = typeof(real(one(eltype(centers))) * one(WC))
 
     d == dc || throw(DimensionMismatch("Inconsistent array dimensions for `X` and `centers`."))
     (1 <= k <= n) || throw(ArgumentError("k must be from 1:n (n=$n), k=$k given."))
@@ -78,7 +79,9 @@ end
     kmeans(X, k, [...]) -> KmeansResult
 
 K-means clustering of the ``d×n`` data matrix `X` (each column of `X`
-is a ``d``-dimensional data point) into `k` clusters.
+is a ``d``-dimensional data point) into `k` clusters. Observations can be
+real or complex. With the default `SqEuclidean()` distance, costs are real
+for both input types.
 
 # Arguments
  - `init` (defaults to `:kmpp`): how cluster seeds should be initialized, could
@@ -92,7 +95,7 @@ is a ``d``-dimensional data point) into `k` clusters.
    the weighted means of cluster members)
  - `maxiter`, `tol`, `display`: see [common options](@ref common_options)
 """
-function kmeans(X::AbstractMatrix{<:Real},                # in: data matrix (d x n) columns = obs
+function kmeans(X::AbstractMatrix{<:_RealOrComplex},                # in: data matrix (d x n) columns = obs
                 k::Integer;                               # in: number of centers
                 weights::Union{Nothing, AbstractVector{<:Real}}=nothing, # in: data point weights (n)
                 init::Union{Symbol, SeedingAlgorithm, AbstractVector{<:Integer}}=
@@ -119,9 +122,9 @@ end
 #### Core implementation
 
 # core k-means skeleton
-function _kmeans!(X::AbstractMatrix{<:Real},                # in: data matrix (d x n)
+function _kmeans!(X::AbstractMatrix{<:_RealOrComplex},                # in: data matrix (d x n)
                   weights::Union{Nothing, Vector{<:Real}},  # in: data point weights (n)
-                  centers::AbstractMatrix{<:AbstractFloat}, # in/out: matrix of centers (d x k)
+                  centers::AbstractMatrix{<:_RealOrComplexFloat}, # in/out: matrix of centers (d x k)
                   maxiter::Int,                             # in: maximum number of iterations
                   tol::Float64,                             # in: tolerance of change at convergence
                   displevel::Int,                           # in: the level of display
@@ -272,11 +275,11 @@ end
 
 # Update cluster centers and weights to match updated assignments
 # (non-weighted points case)
-function update_centers!(X::AbstractMatrix{<:Real},        # in: data matrix (d x n)
+function update_centers!(X::AbstractMatrix{<:_RealOrComplex},        # in: data matrix (d x n)
                          weights::Nothing,                 # in: point weights
                          assignments::Vector{Int},         # in: assignments (n)
                          to_update::Vector{Bool},          # in: whether a center needs update (k)
-                         centers::AbstractMatrix{<:AbstractFloat}, # out: updated centers (d x k)
+                         centers::AbstractMatrix{<:_RealOrComplexFloat}, # out: updated centers (d x k)
                          wcounts::Vector{Int},             # out: updated cluster weights (k)
 )
     d, n = size(X)
@@ -316,11 +319,11 @@ end
 
 # Update cluster centers and weights to match updated assignments
 # (weighted points case)
-function update_centers!(X::AbstractMatrix{<:Real}, # in: data matrix (d x n)
+function update_centers!(X::AbstractMatrix{<:_RealOrComplex}, # in: data matrix (d x n)
                          weights::Vector{W},        # in: point weights (n)
                          assignments::Vector{Int},  # in: assignments (n)
                          to_update::Vector{Bool},   # in: whether a center needs update (k)
-                         centers::AbstractMatrix{<:Real}, # out: updated centers (d x k)
+                         centers::AbstractMatrix{<:_RealOrComplex}, # out: updated centers (d x k)
                          wcounts::Vector{W},        # out: updated cluster weights (k)
 ) where W<:Real
     d, n = size(X)
@@ -362,9 +365,9 @@ end
 
 
 #  Re-pick centers that have no points assigned to them.
-function repick_unused_centers!(centers::AbstractMatrix{<:AbstractFloat}, # out: the centers (d x k)
+function repick_unused_centers!(centers::AbstractMatrix{<:_RealOrComplexFloat}, # out: the centers (d x k)
                                 unused::Vector{Int},       # in: indices of centers to be updated (k)
-                                X::AbstractMatrix{<:Real}, # in: the data matrix (d x n)
+                                X::AbstractMatrix{<:_RealOrComplex}, # in: the data matrix (d x n)
                                 costs::Vector{<:Real},     # in: the current assignment costs (n)
                                 distance::SemiMetric,      # in: function to calculate the distance with
                                 rng::AbstractRNG,
