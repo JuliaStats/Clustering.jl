@@ -118,6 +118,15 @@ end
 
 #### Core implementation
 
+# Sum Float32 costs in higher precision so small improvements survive the convergence check.
+function kmeans_objective(costs::Vector{T}, weights) where T
+    if T === Float32
+        weights === nothing && return sum(Float64, costs)
+        return sum(i -> Float64(costs[i]) * weights[i], eachindex(costs, weights))
+    end
+    return weights === nothing ? sum(costs) : dot(weights, costs)
+end
+
 # core k-means skeleton
 function _kmeans!(X::AbstractMatrix{<:Real},                # in: data matrix (d x n)
                   weights::Union{Nothing, Vector{<:Real}},  # in: data point weights (n)
@@ -146,7 +155,7 @@ function _kmeans!(X::AbstractMatrix{<:Real},                # in: data matrix (d
 
     update_assignments!(dmat, true, assignments, costs, counts,
                         to_update, unused)
-    objv = weights === nothing ? sum(costs) : dot(weights, costs)
+    objv = kmeans_objective(costs, weights)
 
     # main loop
     t = 0
@@ -184,7 +193,7 @@ function _kmeans!(X::AbstractMatrix{<:Real},                # in: data matrix (d
 
         # compute change of objective and determine convergence
         prev_objv = objv
-        objv = weights === nothing ? sum(costs) : dot(weights, costs)
+        objv = kmeans_objective(costs, weights)
         objv_change = objv - prev_objv
 
         if objv_change > tol
@@ -208,7 +217,7 @@ function _kmeans!(X::AbstractMatrix{<:Real},                # in: data matrix (d
     end
 
     return KmeansResult(centers, assignments, costs, counts,
-                        wcounts, objv, t, converged)
+                        wcounts, convert(D, objv), t, converged)
 end
 
 # Update point assignments, costs, and cluster counts based on
